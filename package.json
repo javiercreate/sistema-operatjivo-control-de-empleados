@@ -1,0 +1,17 @@
+{
+  "name": "mas58-turnos",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Sistema interno de control de empleados y tareas para +58 Venezuela",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/server.js",
+    "dev": "node --watch --disable-warning=ExperimentalWarning src/server.js",
+    "test": "node scripts/smoke-test.js",
+    "test:watchdog": "node --disable-warning=ExperimentalWarning scripts/watchdog-test.js",
+    "test:ui": "node scripts/ui-shot.js"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  }
+}

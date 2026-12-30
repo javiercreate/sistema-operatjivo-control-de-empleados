@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#2456E6">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="+58 Turnos">
+  <title>+58 Turnos · Control de empleados y tareas</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icon.svg">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+
+  <!-- Login -->
+  <section id="view-login" class="view">
+    <div class="login-wrap">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">+58</div>
+        <h1>Turnos +58</h1>
+        <p class="muted">Control de empleados y tareas</p>
+      </div>
+      <form id="login-form" class="card form" novalidate>
+        <label class="field" for="login-user">Usuario
+          <input id="login-user" name="username" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+        </label>
+        <label class="field" for="login-pass">Contraseña
+          <input id="login-pass" name="password" type="password" autocomplete="current-password" required>
+        </label>
+        <p id="login-error" class="error hidden" role="alert"></p>
+        <button class="btn btn-primary btn-block" type="submit">Entrar</button>
+      </form>
+      <div class="card demo">
+        <p class="demo-title">Accesos de prueba</p>
+        <div class="demo-list">
+          <button type="button" class="demo-btn" data-demo-user="jefa" data-demo-pass="jefe123">Jefa · Laura Méndez</button>
+          <button type="button" class="demo-btn" data-demo-user="jefe" data-demo-pass="jefe123">Jefe · Carlos Rivas</button>
+          <button type="button" class="demo-btn" data-demo-user="ana" data-demo-pass="1234">Empleada · Ana Torres (Cocina y Caja)</button>
+          <button type="button" class="demo-btn" data-demo-user="luis" data-demo-pass="1234">Empleado · Luis Pérez (Cocina)</button>
+          <button type="button" class="demo-btn" data-demo-user="carmen" data-demo-pass="1234">Empleada · Carmen Díaz (Caja)</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- App (empleado / jefe) -->
+  <section id="view-app" class="view hidden">
+    <header class="topbar">
+      <div class="who">
+        <p id="user-name" class="who-name"></p>
+        <p id="user-sub" class="who-sub"></p>
+      </div>
+      <button id="btn-logout" class="btn btn-ghost" type="button">Salir</button>
+    </header>
+    <main id="main" class="wrap"></main>
+  </section>
+
+  <!-- Guía paso a paso -->
+  <div id="modal" class="modal hidden">
+    <div class="modal-backdrop" data-close></div>
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div>
+        <h2 id="sheet-title"></h2>
+        <p id="sheet-meta" class="muted sheet-meta"></p>
+      </div>
+      <ol id="sheet-steps" class="steps"></ol>
+      <img id="sheet-photo" class="sheet-photo" alt="Foto de referencia" hidden>
+      <div class="sheet-actions">
+        <button id="sheet-complete" class="btn btn-primary btn-block" type="button">Marcar concluida</button>
+        <button class="btn btn-secondary btn-block" type="button" data-close>Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Avisos -->
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
