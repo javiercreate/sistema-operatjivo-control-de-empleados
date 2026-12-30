@@ -42,7 +42,70 @@ function dbNameFromConfig() {
 const DB_NAME = dbNameFromConfig();
 
 // ---------- wrangler ----------
-function runWrangler(sql, { local, json }) {
+// D1 puede devolver el código 7500 (error interno o error de SQLite) de forma
+// temporal, y falla con más frecuencia cuando se le envían varias sentencias
+// juntas. Por eso cada sentencia se envía sola en su propio archivo y los
+// fallos temporales se reintentan con espera creciente.
+const RETRYABLE_RE = /\[code:\s*(7500|7429)\]|internal error|temporarily unavailable|fetch failed|ECONNRESET|ETIMEDOUT|socket hang up/i;
+const MAX_ATTEMPTS = 4;
+
+function stripSqlComments(sql) {
+  return sql.replace(/--[^\n]*/g, '');
+}
+
+// En Windows la terminal corta --command en el primer salto de línea: la consulta
+// llega incompleta a D1 y este responde 7500 (incomplete input). Por eso las
+// lecturas se envían en una sola línea (sin tocar los espacios dentro de textos).
+function singleLineSql(sql) {
+  let out = '';
+  let inQuote = false;
+  for (let i = 0; i < sql.length; i++) {
+    const ch = sql[i];
+    if (ch === "'") {
+      if (inQuote && sql[i + 1] === "'") {
+        out += "''";
+        i++;
+        continue;
+      }
+      inQuote = !inQuote;
+      out += ch;
+    } else if (!inQuote && (ch === '\n' || ch === '\r' || ch === '\t')) {
+      out += ' ';
+    } else {
+      out += ch;
+    }
+  }
+  return out.trim();
+}
+
+// Separa el SQL en sentencias por punto y coma, respetando textos entre comillas simples.
+function splitSql(sql) {
+  const text = stripSqlComments(sql);
+  const statements = [];
+  let current = '';
+  let inQuote = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === "'") {
+      if (inQuote && text[i + 1] === "'") {
+        current += "''";
+        i++;
+        continue;
+      }
+      inQuote = !inQuote;
+      current += ch;
+    } else if (ch === ';' && !inQuote) {
+      if (current.trim()) statements.push(current.trim());
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  if (current.trim()) statements.push(current.trim());
+  return statements;
+}
+
+function runOnce(statement, { local, read }) {
   const scope = local ? '--local' : '--remote';
   const options = {
     cwd: ROOT,
@@ -52,21 +115,21 @@ function runWrangler(sql, { local, json }) {
     maxBuffer: 20 * 1024 * 1024,
   };
   let res;
-
-  if (json) {
-    // Las consultas van por --command para recibir las filas en JSON.
-    // En Windows se envuelve el SQL en comillas dobles para que cmd.exe lo tome como un solo argumento.
+  if (read) {
+    // Las lecturas van por --command para recibir las filas en JSON.
+    // En Windows se envuelve el SQL (en una sola línea) en comillas dobles para que cmd.exe lo tome como un solo argumento.
+    const sql = singleLineSql(statement);
     const sqlArg = process.platform === 'win32' ? `--command="${sql}"` : `--command=${sql}`;
     res = spawnSync('npx', ['wrangler', 'd1', 'execute', DB_NAME, scope, '--json', sqlArg], options);
   } else {
     fs.mkdirSync(TMP_DIR, { recursive: true });
     const rel = `.cloud-tmp/${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}.sql`;
     const file = path.join(ROOT, rel);
-    fs.writeFileSync(file, sql, 'utf8');
+    fs.writeFileSync(file, `${statement};\n`, 'utf8');
     try {
       res = spawnSync(
         'npx',
-        ['wrangler', 'd1', 'execute', DB_NAME, scope, `--file=${rel}`, '--yes'],
+        ['wrangler', 'd1', 'execute', DB_NAME, scope, `--file=${rel}`, '--json', '--yes'],
         options
       );
     } finally {
@@ -77,7 +140,6 @@ function runWrangler(sql, { local, json }) {
       }
     }
   }
-
   const out = (res.stdout || '').trim();
   const err = (res.stderr || '').trim();
   if (res.error) throw new Error(res.error.message);
@@ -85,17 +147,44 @@ function runWrangler(sql, { local, json }) {
     const detail = (err || out).split('\n').slice(-8).join('\n');
     throw new Error(detail || `wrangler terminó con código ${res.status}`);
   }
-  if (!json) return [];
+  if (!read) return [];
   const start = out.indexOf('[');
   const end = out.lastIndexOf(']');
-  if (start === -1 || end === -1) throw new Error('Respuesta inesperada de wrangler.');
+  if (start === -1 || end === -1) return [];
   const parsed = JSON.parse(out.slice(start, end + 1));
   const block = Array.isArray(parsed) ? parsed[0] : parsed;
   return (block && block.results) || [];
 }
 
-const query = (sql, opts) => runWrangler(sql, { ...opts, json: true });
-const execute = (sql, opts) => runWrangler(sql, { ...opts, json: false });
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function runStatement(statement, opts) {
+  // Las sentencias de este script se pueden repetir sin daño (UPDATE, INSERT OR IGNORE, UPSERT, DELETE).
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return runOnce(statement, opts);
+    } catch (err) {
+      const retryable = RETRYABLE_RE.test(err.message);
+      if (!retryable || attempt >= MAX_ATTEMPTS) {
+        throw new Error(`${err.message}\nSentencia: ${statement.slice(0, 200)}`);
+      }
+      await sleep(1000 * 2 ** (attempt - 1));
+    }
+  }
+}
+
+async function query(sql, opts) {
+  const statements = splitSql(sql);
+  if (statements.length !== 1) throw new Error('La consulta debe tener una sola sentencia.');
+  return runStatement(statements[0], { ...opts, read: true });
+}
+
+async function execute(sql, opts) {
+  const statements = splitSql(sql);
+  for (let i = 0; i < statements.length; i++) {
+    await runStatement(statements[i], { ...opts, read: false });
+  }
+}
 
 // ---------- entrada por terminal ----------
 function askRaw(question, hidden) {
@@ -168,7 +257,7 @@ function accessLabel(user, rolesByUser) {
 }
 
 async function listUsers(opts) {
-  const rows = query(
+  const rows = await query(
     `SELECT u.username, u.name, u.is_boss, u.is_admin, u.active,
             (SELECT GROUP_CONCAT(role, ',') FROM user_roles r WHERE r.user_id = u.id) AS roles
      FROM users u ORDER BY u.id;`,
@@ -248,7 +337,7 @@ async function main() {
       fail(`La contraseña debe tener al menos ${MIN_LEN} caracteres. No se hizo ningún cambio.`);
     }
     const hash = await hashPassword(password);
-    execute(
+    await execute(
       `INSERT INTO users (username, name, password_hash, is_boss, is_admin, active)
        VALUES ('admin', 'Administrador', ${sqlStr(hash)}, 1, 1, 1)
        ON CONFLICT(username) DO UPDATE SET
@@ -281,7 +370,7 @@ async function main() {
 
   let existing;
   try {
-    existing = query(`SELECT id, username, name, is_boss, is_admin, active FROM users WHERE username = ${sqlStr(username)};`, opts)[0];
+    existing = (await query(`SELECT id, username, name, is_boss, is_admin, active FROM users WHERE username = ${sqlStr(username)};`, opts))[0];
   } catch (err) {
     fail(
       `No se pudo leer la base D1. ¿Ya aplicaste la migración (npm run cloud:migrate) y entraste con "npx wrangler login"?\n${err.message}`
@@ -306,7 +395,7 @@ async function main() {
   const hash = await hashPassword(password);
 
   if (existing) {
-    execute(
+    await execute(
       `UPDATE users SET password_hash = ${sqlStr(hash)} WHERE username = ${sqlStr(username)};
        DELETE FROM sessions WHERE user_id = (SELECT id FROM users WHERE username = ${sqlStr(username)});`,
       opts
@@ -321,7 +410,7 @@ async function main() {
           `INSERT OR IGNORE INTO user_roles (user_id, role) SELECT id, ${sqlStr(r)} FROM users WHERE username = ${sqlStr(username)};`
       )
       .join('\n');
-    execute(
+    await execute(
       `INSERT INTO users (username, name, password_hash, is_boss, is_admin, active)
        VALUES (${sqlStr(username)}, ${sqlStr(newUser.name)}, ${sqlStr(hash)}, ${isBoss}, 0, 1);
        ${roleSql}`,

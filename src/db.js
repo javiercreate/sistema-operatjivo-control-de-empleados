@@ -122,14 +122,18 @@ function verifyPassword(password, stored) {
 // Usuarios base del equipo. Las contraseñas no están en el código:
 // se crean con `npm run password`; hasta entonces la cuenta queda bloqueada.
 const SEED_USERS = [
-  { username: 'jefa', name: 'Laura Méndez', isBoss: 1, roles: [] },
-  { username: 'jefe', name: 'Carlos Rivas', isBoss: 1, roles: [] },
-  { username: 'luis', name: 'Luis Pérez', isBoss: 0, roles: ['cocina'] },
-  { username: 'ana', name: 'Ana Torres', isBoss: 0, roles: ['cocina', 'caja'] },
-  { username: 'carmen', name: 'Carmen Díaz', isBoss: 0, roles: ['caja'] },
-  { username: 'jose', name: 'José Ramírez', isBoss: 0, roles: ['mesas'] },
-  { username: 'maria', name: 'María Silva', isBoss: 0, roles: ['limpieza'] },
-  { username: 'pedro', name: 'Pedro Castillo', isBoss: 0, roles: ['inventario'] },
+  { username: 'luisana', name: 'Luisana', isBoss: 1, roles: [] },
+  { username: 'anderson', name: 'Anderson', isBoss: 1, roles: [] },
+  { username: 'alexander', name: 'Alexander', isBoss: 0, roles: ['cocina'] },
+  { username: 'angel', name: 'Angel', isBoss: 0, roles: ['cocina'] },
+  { username: 'juan', name: 'Juan', isBoss: 0, roles: ['cocina'] },
+  { username: 'luisangely', name: 'Luisangely', isBoss: 0, roles: ['caja'] },
+  { username: 'nasareth', name: 'Nasareth', isBoss: 0, roles: ['mesas'] },
+  { username: 'david', name: 'David', isBoss: 0, roles: ['mesas'] },
+  { username: 'cristian', name: 'Cristian', isBoss: 0, roles: ['mesas'] },
+  { username: 'ricardo', name: 'Ricardo', isBoss: 0, roles: ['mesas'] },
+  { username: 'herminia', name: 'Herminia', isBoss: 0, roles: ['limpieza', 'cocina'] },
+  { username: 'carmen', name: 'Carmen', isBoss: 0, roles: ['limpieza'] },
 ];
 
 // Hash aleatorio que no corresponde a ninguna contraseña conocida.

@@ -3,12 +3,14 @@
 // Las horas de los turnos se calculan en hora de Venezuela (UTC-4).
 
 import { ROLES, ROLE_BY_KEY, SHIFTS, TEMPLATES, TEMPLATE_BY_ID } from '../../src/data.js';
-import { verifyPassword, randomToken } from '../../src/security.js';
+import { verifyPassword, hashPassword, randomToken } from '../../src/security.js';
 
 const SHIFT_MS = 8 * 60 * 60 * 1000;
 const BOSS_ALERT_DELAY_MS = 15 * 60 * 1000;
 const TICK_MIN_MS = 15 * 1000;
 const TZ_OFFSET_MS = -4 * 60 * 60 * 1000; // Venezuela (UTC-4)
+const USERNAME_RE = /^[a-z0-9._-]{2,30}$/;
+const MIN_PASSWORD = 8;
 
 // ---------------- respuestas y base de datos ----------------
 function json(data, status = 200) {
@@ -297,6 +299,25 @@ async function bossState(db, user, now) {
     roles: orderRoles(rolesByUser.get(e.id) || []),
   }));
 
+  // Lista completa de personas para el panel de administración.
+  let members = null;
+  if (user.is_admin) {
+    const everyone = await all(
+      db,
+      'SELECT id, username, name, is_boss, is_admin, active, password_hash FROM users ORDER BY is_boss DESC, name'
+    );
+    members = everyone.map((u) => ({
+      id: u.id,
+      username: u.username,
+      name: u.name,
+      isBoss: !!u.is_boss,
+      isAdmin: !!u.is_admin,
+      active: !!u.active,
+      hasPassword: !!u.password_hash && u.password_hash !== '!',
+      roles: u.is_boss ? [] : orderRoles(rolesByUser.get(u.id) || []),
+    }));
+  }
+
   const summaries = (
     await all(
       db,
@@ -325,6 +346,7 @@ async function bossState(db, user, now) {
     summary: { total, done, pct, byArea },
     alerts: [...helps, ...late],
     team,
+    members,
     allRoles: ROLES,
     summaries,
   };
@@ -718,6 +740,112 @@ export async function onRequest({ request, env }) {
         'Tus tareas de hoy ya están actualizadas.'
       );
       return json({ ok: true, roles });
+    }
+
+    // ----- Administración: solo para el administrador -----
+    const adminOnly = () => json({ error: 'Solo el administrador puede hacer esto.' }, 403);
+
+    // Agregar persona (empleado o jefe), con contraseña opcional.
+    if (method === 'POST' && pathname === '/api/admin/users') {
+      if (!sess.is_admin) return adminOnly();
+      let body;
+      try {
+        body = await request.json();
+      } catch (_) {
+        return json({ error: 'JSON inválido' }, 400);
+      }
+      const username = String((body && body.username) || '').trim().toLowerCase();
+      if (!USERNAME_RE.test(username)) {
+        return json(
+          { error: 'Usuario inválido. Usa de 2 a 30 letras minúsculas, números, punto, guion o guion bajo.' },
+          400
+        );
+      }
+      const name = String((body && body.name) || '').trim().slice(0, 60);
+      if (!name) return json({ error: 'Escribe el nombre de la persona.' }, 400);
+      const isBoss = body && body.type === 'jefe' ? 1 : 0;
+      let roles = [];
+      if (!isBoss) {
+        const rawRoles = Array.isArray(body && body.roles) ? body.roles : [];
+        roles = [...new Set(rawRoles.map(String))].filter((k) => ROLE_BY_KEY[k]);
+        if (roles.length === 0) return json({ error: 'Elige al menos un rol para el empleado.' }, 400);
+      }
+      const password = body && body.password != null ? String(body.password) : '';
+      if (password && password.length < MIN_PASSWORD) {
+        return json({ error: `La contraseña debe tener al menos ${MIN_PASSWORD} caracteres.` }, 400);
+      }
+      if (await first(db, 'SELECT id FROM users WHERE username = ?', username)) {
+        return json({ error: 'Ya existe una persona con ese usuario.' }, 409);
+      }
+      const hash = password ? await hashPassword(password) : '!';
+      const res = await run(
+        db,
+        'INSERT INTO users (username, name, password_hash, is_boss, is_admin, active) VALUES (?, ?, ?, ?, 0, 1)',
+        username,
+        name,
+        hash,
+        isBoss
+      );
+      const newId = res.meta && res.meta.last_row_id;
+      if (!isBoss && newId) {
+        await db.batch(
+          roles.map((r) =>
+            db.prepare('INSERT OR IGNORE INTO user_roles (user_id, role) VALUES (?, ?)').bind(newId, r)
+          )
+        );
+      }
+      return json({ ok: true, id: newId, username, hasPassword: !!password });
+    }
+
+    // Cambiar la contraseña de cualquier persona.
+    if (method === 'POST' && (m = pathname.match(/^\/api\/admin\/users\/(\d+)\/password$/))) {
+      if (!sess.is_admin) return adminOnly();
+      const targetId = Number(m[1]);
+      const target = await first(db, 'SELECT id FROM users WHERE id = ?', targetId);
+      if (!target) return json({ error: 'Persona no encontrada.' }, 404);
+      let body;
+      try {
+        body = await request.json();
+      } catch (_) {
+        return json({ error: 'JSON inválido' }, 400);
+      }
+      const password = String((body && body.password) || '');
+      if (password.length < MIN_PASSWORD) {
+        return json({ error: `La contraseña debe tener al menos ${MIN_PASSWORD} caracteres.` }, 400);
+      }
+      const hash = await hashPassword(password);
+      await run(db, 'UPDATE users SET password_hash = ? WHERE id = ?', hash, targetId);
+      // Cierra las sesiones abiertas de esa persona (menos la sesión actual del administrador).
+      await run(db, 'DELETE FROM sessions WHERE user_id = ? AND token != ?', targetId, sess.token);
+      return json({ ok: true });
+    }
+
+    // Quitar a una persona (empleado o jefe).
+    if (method === 'DELETE' && (m = pathname.match(/^\/api\/admin\/users\/(\d+)$/))) {
+      if (!sess.is_admin) return adminOnly();
+      const targetId = Number(m[1]);
+      if (targetId === sess.user_id) {
+        return json({ error: 'No puedes quitarte a ti mismo.' }, 400);
+      }
+      const target = await first(db, 'SELECT id, is_admin, active FROM users WHERE id = ?', targetId);
+      if (!target) return json({ error: 'Persona no encontrada.' }, 404);
+      if (target.is_admin) {
+        const others = await first(
+          db,
+          'SELECT COUNT(*) AS n FROM users WHERE is_admin = 1 AND active = 1 AND id != ?',
+          targetId
+        );
+        if (!others || !others.n) return json({ error: 'Debe quedar al menos un administrador.' }, 400);
+      }
+      await db.batch([
+        db.prepare('DELETE FROM notifications WHERE user_id = ?').bind(targetId),
+        db.prepare('DELETE FROM help_requests WHERE user_id = ?').bind(targetId),
+        db.prepare('DELETE FROM tasks WHERE user_id = ?').bind(targetId),
+        db.prepare('DELETE FROM user_roles WHERE user_id = ?').bind(targetId),
+        db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(targetId),
+        db.prepare('DELETE FROM users WHERE id = ?').bind(targetId),
+      ]);
+      return json({ ok: true });
     }
 
     return json({ error: 'Ruta no encontrada.' }, 404);

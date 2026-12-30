@@ -256,6 +256,41 @@ h1, h2, h3, p { margin: 0; }
 .summary-text { white-space: pre-line; color: #2A303B; font-size: 16px; }
 .card > h2 + .summary-item { border-top: none; }
 
+/* ---------- administración ---------- */
+.btn-danger { background: #fff; color: var(--alert); border-color: var(--alert-line); }
+.btn-danger:active { background: var(--alert-bg); }
+.admin-form { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
+.admin-form .select {
+  min-height: 54px;
+  width: 100%;
+  border-radius: 14px;
+  border: 1.5px solid var(--line-strong);
+  padding: 0 16px;
+  background: #fff;
+  font-size: 18px;
+  font-weight: 450;
+}
+.check-row { display: flex; flex-wrap: wrap; gap: 8px 14px; }
+.check { display: inline-flex; align-items: center; gap: 8px; font-weight: 550; font-size: 16px; min-height: 44px; }
+.check input { width: 22px; height: 22px; accent-color: var(--accent); }
+.admin-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.admin-actions .btn { flex: 1; min-width: 130px; min-height: 48px; padding: 10px 16px; font-size: 16px; }
+.member .admin-actions { margin-top: 2px; }
+.pass-row { display: flex; gap: 8px; align-items: center; margin-top: 4px; }
+.admin-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 48px;
+  border-radius: 12px;
+  border: 1.5px solid var(--line-strong);
+  padding: 0 12px;
+  font-size: 17px;
+  background: #fff;
+}
+.admin-input:focus { outline: 2px solid var(--accent); outline-offset: 1px; border-color: var(--accent); }
+.pass-row .btn { flex: none; min-height: 48px; padding: 10px 16px; font-size: 16px; }
+#admin-card > .btn-block { margin-top: 12px; }
+
 /* ---------- modal guía ---------- */
 .modal {
   position: fixed;

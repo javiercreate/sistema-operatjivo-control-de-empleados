@@ -9,7 +9,7 @@ Funciona publicado en **Cloudflare Pages** con **Functions** y base de datos **D
 - Interfaz: `public/` (archivos estáticos).
 - API: `functions/api/[[path]].js` (sesión, tareas, roles, alertas, notificaciones y vigilante).
 - Base de datos: D1 `mas58-turnos` (enlace `DB`, configurado en `wrangler.toml`).
-- Migración: `migrations/0001_init.sql` (tablas y cuentas del equipo bloqueadas).
+- Migraciones: `migrations/0001_init.sql` (tablas) y `migrations/0002_personal_real.sql` (equipo real, cuentas bloqueadas).
 
 ## Publicar en Cloudflare (ya configurado)
 
@@ -29,14 +29,20 @@ Las cuentas del equipo se crean bloqueadas en D1: no tienen contraseña hasta qu
 
 | Usuario | Persona | Acceso |
 | --- | --- | --- |
-| `jefa` | Laura Méndez | Jefa · panel central completo |
-| `jefe` | Carlos Rivas | Jefe · panel central completo |
-| `luis` | Luis Pérez | Empleado · tareas de Cocina |
-| `ana` | Ana Torres | Empleada · tareas de Cocina y Caja |
-| `carmen` | Carmen Díaz | Empleada · tareas de Caja |
-| `jose` | José Ramírez | Empleado · tareas de Mesas / Salón |
-| `maria` | María Silva | Empleada · tareas de Limpieza |
-| `pedro` | Pedro Castillo | Empleado · tareas de Inventario |
+| `luisana` | Luisana | Jefa · panel central completo |
+| `anderson` | Anderson | Jefe · panel central completo |
+| `alexander` | Alexander | Empleado · tareas de Cocina |
+| `angel` | Angel | Empleado · tareas de Cocina |
+| `juan` | Juan | Empleado · tareas de Cocina |
+| `herminia` | Herminia | Empleada · tareas de Cocina y Limpieza |
+| `luisangely` | Luisangely | Empleada · tareas de Caja |
+| `nasareth` | Nasareth | Empleada · tareas de Mesas / Salón |
+| `david` | David | Empleado · tareas de Mesas / Salón |
+| `cristian` | Cristian | Empleado · tareas de Mesas / Salón |
+| `ricardo` | Ricardo | Empleado · tareas de Mesas / Salón |
+| `carmen` | Carmen | Empleada · tareas de Limpieza |
+
+Las cuentas del panel se pueden crear, quitar y cambiar de contraseña **desde la web** con el usuario administrador (`admin`, se crea con `npm run cloud:admin`). En el panel aparece la tarjeta **Administración**: "+ Agregar persona" (usuario, nombre, empleado o jefe, roles y contraseña opcional), botón "Contraseña" en cada persona y botón "Quitar" para eliminarla. Los roles de los empleados se cambian en "Equipo y roles". Solo el administrador ve y usa estas acciones; el servidor rechaza a los demás.
 
 Para crear o cambiar la contraseña de una persona **en la base D1 de Cloudflare**, desde la carpeta del proyecto:
 
@@ -45,6 +51,8 @@ npm run cloud:password
 ```
 
 El comando muestra los usuarios, pide el usuario y luego la contraseña dos veces sin mostrarla en pantalla. Debe tener al menos 8 caracteres. Calcula el hash en tu computadora, lo guarda en D1 con `wrangler` y cierra las sesiones abiertas de esa persona. Si el usuario no existe, pide su nombre, si es jefe o empleado y, si es empleado, sus roles, para crearlo.
+
+Cada cambio se envía a D1 como una sola sentencia, separada de las demás. Las lecturas se envían en una sola línea porque la terminal de Windows corta el SQL en el primer salto de línea (D1 respondería `7500`, `incomplete input`). Si D1 responde con un error temporal (`7500` o `7429`), el comando reintenta hasta 4 veces con una espera corta antes de mostrar el error.
 
 También puedes indicar el usuario directamente:
 
@@ -67,7 +75,7 @@ npm run cloud:admin
 ADMIN_PASSWORD=... npm run cloud:admin
 ```
 
-Su usuario es `admin` y también entra al panel central completo.
+Su usuario es `admin` y también entra al panel central completo y a la tarjeta **Administración** de la web.
 
 Los jefes ven el panel central completo (avance, alertas, roles y resumen de cierre). Los empleados solo ven sus propias tareas según sus roles. Los empleados no pueden acceder a acciones de jefe: el servidor las rechaza.
 
@@ -96,6 +104,7 @@ scripts/set-password.js     crea/cambia contraseñas en la base local
 scripts/set-admin.js        crea/cambia el administrador local
 src/server.js               servidor local opcional (Node + SQLite)
 src/db.js                   base SQLite local y respaldos
+migrations/0002_personal_real.sql  equipo real en D1 (reemplaza cuentas de ejemplo)
 ```
 
 ## Uso local (opcional)

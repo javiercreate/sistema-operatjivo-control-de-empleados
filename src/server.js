@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { db, verifyPassword, backupNow } from './db.js';
+import { db, verifyPassword, hashPassword, backupNow } from './db.js';
 import { ROLES, ROLE_BY_KEY, SHIFTS, TEMPLATES, TEMPLATE_BY_ID } from './data.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -230,6 +230,24 @@ function bossState(user, now) {
     roles: getUserRoleKeys(e.id),
   }));
 
+  // Lista completa de personas para el panel de administración.
+  let members = null;
+  if (user.is_admin) {
+    members = db
+      .prepare('SELECT id, username, name, is_boss, is_admin, active, password_hash FROM users ORDER BY is_boss DESC, name')
+      .all()
+      .map((u) => ({
+        id: u.id,
+        username: u.username,
+        name: u.name,
+        isBoss: !!u.is_boss,
+        isAdmin: !!u.is_admin,
+        active: !!u.active,
+        hasPassword: !!u.password_hash && u.password_hash !== '!',
+        roles: u.is_boss ? [] : getUserRoleKeys(u.id),
+      }));
+  }
+
   const summaries = db
     .prepare(
       'SELECT date, shift, shift_label, text, created_at FROM summaries ORDER BY created_at DESC LIMIT 8'
@@ -258,6 +276,7 @@ function bossState(user, now) {
     summary: { total, done, pct, byArea },
     alerts: [...helps, ...late],
     team,
+    members,
     allRoles: ROLES,
     summaries,
   };
@@ -749,6 +768,114 @@ async function handleApi(req, res, url) {
     );
     refreshAll();
     return sendJson(res, 200, { ok: true, roles });
+  }
+
+  // ----- Administración: solo para el administrador -----
+  const forbidden = () => sendJson(res, 403, { error: 'Solo el administrador puede hacer esto.' });
+
+  // Agregar persona (empleado o jefe), con contraseña opcional.
+  if (method === 'POST' && pathname === '/api/admin/users') {
+    if (!sess.is_admin) return forbidden();
+    let body;
+    try {
+      body = await readBody(req);
+    } catch (e) {
+      return sendJson(res, 400, { error: e.message });
+    }
+    const username = String(body.username || '').trim().toLowerCase();
+    if (!/^[a-z0-9._-]{2,30}$/.test(username)) {
+      return sendJson(res, 400, {
+        error: 'Usuario inválido. Usa de 2 a 30 letras minúsculas, números, punto, guion o guion bajo.',
+      });
+    }
+    const name = String(body.name || '').trim().slice(0, 60);
+    if (!name) return sendJson(res, 400, { error: 'Escribe el nombre de la persona.' });
+    const isBoss = body.type === 'jefe' ? 1 : 0;
+    let roles = [];
+    if (!isBoss) {
+      const rawRoles = Array.isArray(body.roles) ? body.roles : [];
+      roles = [...new Set(rawRoles.map(String))].filter((k) => ROLE_BY_KEY[k]);
+      if (roles.length === 0) return sendJson(res, 400, { error: 'Elige al menos un rol para el empleado.' });
+    }
+    const password = body.password != null ? String(body.password) : '';
+    if (password && password.length < 8) {
+      return sendJson(res, 400, { error: 'La contraseña debe tener al menos 8 caracteres.' });
+    }
+    if (db.prepare('SELECT id FROM users WHERE username = ?').get(username)) {
+      return sendJson(res, 409, { error: 'Ya existe una persona con ese usuario.' });
+    }
+    const hash = password ? hashPassword(password) : '!';
+    db.exec('BEGIN');
+    try {
+      const info = db
+        .prepare('INSERT INTO users (username, name, password_hash, is_boss, is_admin, active) VALUES (?, ?, ?, ?, 0, 1)')
+        .run(username, name, hash, isBoss);
+      const newId = Number(info.lastInsertRowid);
+      const ins = db.prepare('INSERT OR IGNORE INTO user_roles (user_id, role) VALUES (?, ?)');
+      for (const r of roles) ins.run(newId, r);
+      db.exec('COMMIT');
+      refreshAll();
+      return sendJson(res, 200, { ok: true, id: newId, username, hasPassword: !!password });
+    } catch (err) {
+      db.exec('ROLLBACK');
+      console.error('[admin] error:', err);
+      return sendJson(res, 500, { error: 'No se pudo crear la persona.' });
+    }
+  }
+
+  // Cambiar la contraseña de cualquier persona.
+  if (method === 'POST' && (m = pathname.match(/^\/api\/admin\/users\/(\d+)\/password$/))) {
+    if (!sess.is_admin) return forbidden();
+    const targetId = Number(m[1]);
+    const target = db.prepare('SELECT id FROM users WHERE id = ?').get(targetId);
+    if (!target) return sendJson(res, 404, { error: 'Persona no encontrada.' });
+    let body;
+    try {
+      body = await readBody(req);
+    } catch (e) {
+      return sendJson(res, 400, { error: e.message });
+    }
+    const password = String(body.password || '');
+    if (password.length < 8) {
+      return sendJson(res, 400, { error: 'La contraseña debe tener al menos 8 caracteres.' });
+    }
+    db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(password), targetId);
+    db.prepare('DELETE FROM sessions WHERE user_id = ? AND token != ?').run(targetId, sess.token);
+    refreshAll();
+    return sendJson(res, 200, { ok: true });
+  }
+
+  // Quitar a una persona (empleado o jefe).
+  if (method === 'DELETE' && (m = pathname.match(/^\/api\/admin\/users\/(\d+)$/))) {
+    if (!sess.is_admin) return forbidden();
+    const targetId = Number(m[1]);
+    if (targetId === sess.user_id) {
+      return sendJson(res, 400, { error: 'No puedes quitarte a ti mismo.' });
+    }
+    const target = db.prepare('SELECT id, is_admin, active FROM users WHERE id = ?').get(targetId);
+    if (!target) return sendJson(res, 404, { error: 'Persona no encontrada.' });
+    if (target.is_admin) {
+      const others = db
+        .prepare('SELECT COUNT(*) AS n FROM users WHERE is_admin = 1 AND active = 1 AND id != ?')
+        .get(targetId);
+      if (!others || !others.n) return sendJson(res, 400, { error: 'Debe quedar al menos un administrador.' });
+    }
+    db.exec('BEGIN');
+    try {
+      db.prepare('DELETE FROM notifications WHERE user_id = ?').run(targetId);
+      db.prepare('DELETE FROM help_requests WHERE user_id = ?').run(targetId);
+      db.prepare('DELETE FROM tasks WHERE user_id = ?').run(targetId);
+      db.prepare('DELETE FROM user_roles WHERE user_id = ?').run(targetId);
+      db.prepare('DELETE FROM sessions WHERE user_id = ?').run(targetId);
+      db.prepare('DELETE FROM users WHERE id = ?').run(targetId);
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      console.error('[admin] error:', err);
+      return sendJson(res, 500, { error: 'No se pudo quitar la persona.' });
+    }
+    refreshAll();
+    return sendJson(res, 200, { ok: true });
   }
 
   return sendJson(res, 404, { error: 'Ruta no encontrada.' });

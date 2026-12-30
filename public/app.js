@@ -21,6 +21,12 @@
   let pollBusy = false;
   let sheetTaskId = null;
   const staged = new Map(); // userId -> roles (cambios sin guardar)
+  const adminUi = {
+    addOpen: false,
+    add: { username: '', name: '', type: 'empleado', roles: [], password: '' },
+    passFor: null,
+    passValue: '',
+  };
 
   // ---------- utilidades ----------
   const esc = (s) =>
@@ -131,10 +137,18 @@
       startPolling();
       await fetchState();
       $('login-pass').value = '';
+      resetAdminUi();
     } catch (e) {
       errEl.textContent = e.message;
       errEl.classList.remove('hidden');
     }
+  }
+
+  function resetAdminUi() {
+    adminUi.addOpen = false;
+    adminUi.add = { username: '', name: '', type: 'empleado', roles: [], password: '' };
+    adminUi.passFor = null;
+    adminUi.passValue = '';
   }
 
   function logoutLocal() {
@@ -142,6 +156,7 @@
     localStorage.removeItem(TOKEN_KEY);
     state = null;
     staged.clear();
+    resetAdminUi();
     stopPolling();
     closeSheet();
     $('toasts').innerHTML = '';
@@ -285,11 +300,90 @@
           ${staged.size ? '<button id="save-roles" class="btn btn-primary btn-block" type="button">Guardar cambios</button>' : ''}
         </section>
 
+        ${state.user.isAdmin ? adminHtml() : ''}
+
         <section class="card">
           <h2>Resumen de cierre</h2>
           ${summariesHtml()}
         </section>
       </div>`;
+  }
+
+  // ---------- administración (solo administrador) ----------
+  function adminHtml() {
+    const members = state.members || [];
+    const a = adminUi.add;
+    const roleChecks = ROLE_KEYS.map(
+      (k) => `
+        <label class="check">
+          <input type="checkbox" data-admin-role="${k}" ${a.roles.includes(k) ? 'checked' : ''}>
+          <span>${esc(ROLE_LABELS[k] || k)}</span>
+        </label>`
+    ).join('');
+    const addForm = adminUi.addOpen
+      ? `<div class="admin-form">
+          <label class="field" for="admin-username">Usuario
+            <input id="admin-username" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" data-admin-field="username" value="${esc(a.username)}">
+          </label>
+          <label class="field" for="admin-name">Nombre
+            <input id="admin-name" type="text" autocomplete="off" data-admin-field="name" value="${esc(a.name)}">
+          </label>
+          <label class="field" for="admin-type">Tipo
+            <select id="admin-type" class="select" data-admin-field="type">
+              <option value="empleado" ${a.type === 'empleado' ? 'selected' : ''}>Empleado</option>
+              <option value="jefe" ${a.type === 'jefe' ? 'selected' : ''}>Jefe</option>
+            </select>
+          </label>
+          ${a.type === 'empleado' ? `<div class="field"><span>Roles</span><div class="check-row">${roleChecks}</div></div>` : ''}
+          <label class="field" for="admin-newpass">Contraseña (opcional, mínimo 8)
+            <input id="admin-newpass" type="password" autocomplete="new-password" data-admin-field="password" value="${esc(a.password)}">
+          </label>
+          <p class="muted small">Si la dejas vacía, la persona queda bloqueada hasta que le asignes una contraseña.</p>
+          <div class="admin-actions">
+            <button class="btn btn-primary" type="button" id="admin-create">Crear persona</button>
+            <button class="btn btn-secondary" type="button" id="admin-cancel-add">Cancelar</button>
+          </div>
+        </div>`
+      : '<button class="btn btn-secondary btn-block" type="button" id="admin-toggle-add">+ Agregar persona</button>';
+
+    const list = members
+      .map((m) => {
+        const kind = m.isAdmin ? 'Administrador' : m.isBoss ? 'Jefe' : 'Empleado';
+        const roleText = m.isBoss
+          ? ''
+          : ` · ${m.roles.map((k) => ROLE_LABELS[k] || k).join(', ') || 'sin roles'}`;
+        const passRow =
+          adminUi.passFor === m.id
+            ? `<div class="pass-row">
+                <input class="admin-input" type="password" autocomplete="new-password" placeholder="Nueva contraseña (mín. 8)" data-pass-input value="${esc(adminUi.passValue)}">
+                <button class="btn btn-primary" type="button" data-save-pass="${m.id}">Guardar</button>
+              </div>`
+            : '';
+        return `
+          <div class="member">
+            <div class="member-top">
+              <div>
+                <p class="member-name">${esc(m.name)}</p>
+                <p class="muted small">@${esc(m.username)} · ${kind}${esc(roleText)}</p>
+              </div>
+              ${m.hasPassword ? '' : '<span class="unsaved">Sin contraseña</span>'}
+            </div>
+            ${passRow}
+            <div class="admin-actions">
+              <button class="btn btn-secondary" type="button" data-pass-toggle="${m.id}">${adminUi.passFor === m.id ? 'Cancelar' : 'Contraseña'}</button>
+              ${m.id === state.user.id ? '' : `<button class="btn btn-danger" type="button" data-delete-user="${m.id}" data-user-name="${esc(m.name)}">Quitar</button>`}
+            </div>
+          </div>`;
+      })
+      .join('');
+
+    return `
+      <section class="card" id="admin-card">
+        <h2>Administración</h2>
+        <p class="muted small team-intro">Agrega o quita personas y asigna contraseñas. Los roles de los empleados se cambian arriba en «Equipo y roles».</p>
+        ${addForm}
+        ${list}
+      </section>`;
   }
 
   function alertsHtml() {
@@ -496,6 +590,93 @@
     }
   }
 
+  // ---------- acciones de administración ----------
+  async function createUser() {
+    const f = adminUi.add;
+    const username = f.username.trim().toLowerCase();
+    const name = f.name.trim();
+    const type = f.type === 'jefe' ? 'jefe' : 'empleado';
+    const roles = type === 'empleado' ? ROLE_KEYS.filter((k) => f.roles.includes(k)) : [];
+    if (!/^[a-z0-9._-]{2,30}$/.test(username)) {
+      showToast({
+        title: 'Revisa el usuario',
+        body: 'Usa de 2 a 30 letras minúsculas, números, punto, guion o guion bajo.',
+        kind: 'alerta',
+      });
+      return;
+    }
+    if (!name) {
+      showToast({ title: 'Falta el nombre', body: 'Escribe el nombre de la persona.', kind: 'alerta' });
+      return;
+    }
+    if (type === 'empleado' && roles.length === 0) {
+      showToast({ title: 'Falta el rol', body: 'Elige al menos un rol para el empleado.', kind: 'alerta' });
+      return;
+    }
+    if (f.password && f.password.length < 8) {
+      showToast({
+        title: 'Contraseña corta',
+        body: 'La contraseña debe tener al menos 8 caracteres.',
+        kind: 'alerta',
+      });
+      return;
+    }
+    try {
+      await api('/api/admin/users', {
+        method: 'POST',
+        body: { username, name, type, roles, password: f.password || undefined },
+      });
+      adminUi.addOpen = false;
+      adminUi.add = { username: '', name: '', type: 'empleado', roles: [], password: '' };
+      await fetchState();
+      showToast({ title: 'Persona agregada', body: `${name} (@${username}) ya está en el equipo.` });
+    } catch (e) {
+      showToast({ title: 'No se pudo agregar', body: e.message, kind: 'alerta' });
+    }
+  }
+
+  async function savePassword(id) {
+    const password = adminUi.passValue;
+    if (password.length < 8) {
+      showToast({
+        title: 'Contraseña corta',
+        body: 'La contraseña debe tener al menos 8 caracteres.',
+        kind: 'alerta',
+      });
+      return;
+    }
+    const m = (state.members || []).find((x) => x.id === id);
+    try {
+      await api(`/api/admin/users/${id}/password`, { method: 'POST', body: { password } });
+      adminUi.passFor = null;
+      adminUi.passValue = '';
+      await fetchState();
+      showToast({
+        title: 'Contraseña guardada',
+        body: `${m ? m.name : 'La persona'} ya puede entrar con la nueva contraseña.`,
+      });
+    } catch (e) {
+      showToast({ title: 'No se pudo guardar', body: e.message, kind: 'alerta' });
+    }
+  }
+
+  async function deleteUser(id) {
+    const m = (state.members || []).find((x) => x.id === id);
+    const label = m ? m.name : 'esta persona';
+    if (!window.confirm(`¿Quitar a ${label}? Se borran su cuenta, sus tareas y sus sesiones.`)) return;
+    try {
+      await api(`/api/admin/users/${id}`, { method: 'DELETE' });
+      if (adminUi.passFor === id) {
+        adminUi.passFor = null;
+        adminUi.passValue = '';
+      }
+      await fetchState();
+      showToast({ title: 'Persona quitada', body: `${label} ya no está en el equipo.` });
+    } catch (e) {
+      showToast({ title: 'No se pudo quitar', body: e.message, kind: 'alerta' });
+    }
+  }
+
   async function resolveHelp(id) {
     try {
       await api(`/api/help/${id}/resolve`, { method: 'POST' });
@@ -550,6 +731,46 @@
     if (btn.dataset.assign) return assignRole(Number(btn.dataset.assign));
     if (btn.id === 'save-roles') return saveRoles();
     if (btn.dataset.resolve) return resolveHelp(Number(btn.dataset.resolve));
+    if (btn.id === 'admin-toggle-add') {
+      adminUi.addOpen = true;
+      render();
+      return;
+    }
+    if (btn.id === 'admin-cancel-add') {
+      adminUi.addOpen = false;
+      adminUi.add = { username: '', name: '', type: 'empleado', roles: [], password: '' };
+      render();
+      return;
+    }
+    if (btn.id === 'admin-create') return createUser();
+    if (btn.dataset.passToggle) {
+      const id = Number(btn.dataset.passToggle);
+      adminUi.passFor = adminUi.passFor === id ? null : id;
+      adminUi.passValue = '';
+      render();
+      return;
+    }
+    if (btn.dataset.savePass) return savePassword(Number(btn.dataset.savePass));
+    if (btn.dataset.deleteUser) return deleteUser(Number(btn.dataset.deleteUser));
+  }
+
+  function onAdminInput(ev) {
+    const el = ev.target;
+    if (!el || !el.dataset) return;
+    if (el.dataset.adminField) {
+      adminUi.add[el.dataset.adminField] = el.value;
+      if (el.dataset.adminField === 'type') render();
+    } else if (el.dataset.adminRole) {
+      const k = el.dataset.adminRole;
+      const list = adminUi.add.roles;
+      if (el.checked) {
+        if (!list.includes(k)) list.push(k);
+      } else {
+        adminUi.add.roles = list.filter((x) => x !== k);
+      }
+    } else if (el.dataset.passInput !== undefined) {
+      adminUi.passValue = el.value;
+    }
   }
 
   function init() {
@@ -566,6 +787,8 @@
       doLogin(u, p);
     });
     document.addEventListener('click', onClick);
+    document.addEventListener('input', onAdminInput);
+    document.addEventListener('change', onAdminInput);
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') closeSheet();
     });
