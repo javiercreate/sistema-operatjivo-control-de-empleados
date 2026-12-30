@@ -21,7 +21,7 @@ npm run cloud:migrate       # aplica migraciones pendientes en la base D1 de pro
 npm run deploy              # publica la web y las Functions en Cloudflare Pages
 ```
 
-`npm run deploy` sube `public/` y `functions/` al proyecto `sistema-operatjivo-control-de-empleados`. También puedes subir los cambios a GitHub: la integración de Pages reconstruye el proyecto.
+`npm run deploy` sube `public/` y `functions/` al proyecto `sistema-operatjivo-control-de-empleados`. Para publicar cambios en el código, ejecuta `npm run deploy` después de subirlos a GitHub.
 
 ## Usuarios y contraseñas (en la nube)
 
