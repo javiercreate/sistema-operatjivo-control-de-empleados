@@ -9,7 +9,9 @@
     "dev": "node --watch --disable-warning=ExperimentalWarning src/server.js",
     "test": "node scripts/smoke-test.js",
     "test:watchdog": "node --disable-warning=ExperimentalWarning scripts/watchdog-test.js",
-    "test:ui": "node scripts/ui-shot.js"
+    "test:ui": "node scripts/ui-shot.js",
+    "admin": "node --disable-warning=ExperimentalWarning scripts/set-admin.js",
+    "password": "node --disable-warning=ExperimentalWarning scripts/set-password.js"
   },
   "engines": {
     "node": ">=22.5.0"

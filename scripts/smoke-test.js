@@ -1,6 +1,18 @@
 // Prueba de punta a punta contra el servidor en marcha (npm start).
 // Uso: node scripts/smoke-test.js
 const BASE = process.env.BASE_URL || 'http://localhost:3000';
+const EMP_USER = process.env.TEST_EMP_USER;
+const EMP_PASS = process.env.TEST_EMP_PASS;
+const OTHER_USER = process.env.TEST_OTHER_USER;
+const OTHER_PASS = process.env.TEST_OTHER_PASS;
+const BOSS_USER = process.env.TEST_BOSS_USER;
+const BOSS_PASS = process.env.TEST_BOSS_PASS;
+if (!EMP_USER || !EMP_PASS || !OTHER_USER || !OTHER_PASS || !BOSS_USER || !BOSS_PASS) {
+  console.error(
+    'Faltan credenciales de prueba. Define TEST_EMP_USER, TEST_EMP_PASS, TEST_OTHER_USER, TEST_OTHER_PASS, TEST_BOSS_USER y TEST_BOSS_PASS.'
+  );
+  process.exit(1);
+}
 let failures = 0;
 
 function check(name, cond, extra) {
@@ -56,9 +68,10 @@ async function openStream(token, bucket) {
   const bad = await login('ana', 'mala');
   check('login con contraseña mala devuelve 401', bad.status === 401, bad);
 
-  const emp = await login('ana', '1234');
-  check('login de empleada (ana)', emp.status === 200 && !!emp.data.token, emp);
+  const emp = await login(EMP_USER, EMP_PASS);
+  check('login de empleado de prueba', emp.status === 200 && !!emp.data.token, emp);
   const empToken = emp.data.token;
+  const empName = emp.data.user.name;
 
   // 2) Empleada con dos roles ve tareas de ambos sin duplicar
   const empState = await call('GET', '/api/state', empToken);
@@ -73,15 +86,15 @@ async function openStream(token, bucket) {
   check('ana no recibe datos de jefe', !empState.data.team && !empState.data.allRoles);
 
   // 3) Empleada no puede hacer acciones de jefe
-  const forbidden = await call('PUT', '/api/team/3/roles', empToken, { roles: ['caja'] });
-  check('empleada no puede cambiar roles (403)', forbidden.status === 403, forbidden);
+  const forbidden = await call('PUT', `/api/team/${emp.data.user.id}/roles`, empToken, { roles: ['caja'] });
+  check('empleado no puede cambiar roles (403)', forbidden.status === 403, forbidden);
 
   // 4) Jefe ve el estado inicial
-  const boss = await login('jefa', 'jefe123');
-  check('login de jefa', boss.status === 200 && boss.data.user.isBoss === true, boss);
+  const boss = await login(BOSS_USER, BOSS_PASS);
+  check('login de jefe', boss.status === 200 && boss.data.user.isBoss === true, boss);
   const bossToken = boss.data.token;
   const bossBefore = await call('GET', '/api/state', bossToken);
-  const anaBefore = bossBefore.data.team.find((m) => m.username === 'ana');
+  const anaBefore = bossBefore.data.team.find((m) => m.username === EMP_USER);
   check('jefa ve el equipo con roles', !!anaBefore && anaBefore.roles.includes('cocina') && anaBefore.roles.includes('caja'), anaBefore);
   const sumBefore = bossBefore.data.summary;
   check('jefa ve porcentaje y avance por área', typeof sumBefore.pct === 'number' && sumBefore.byArea.length === 5, sumBefore);
@@ -119,8 +132,8 @@ async function openStream(token, bucket) {
   check('el avance del área sube', areaAfter.done === areaBefore.done + 1, { before: areaBefore, after: areaAfter });
 
   // 8) Otra empleada no puede concluir tareas de ana
-  const carmen = await login('carmen', '1234');
-  const other = await call('POST', `/api/tasks/${tasks[1].id}/complete`, carmen.data.token);
+  const otherEmp = await login(OTHER_USER, OTHER_PASS);
+  const other = await call('POST', `/api/tasks/${tasks[1].id}/complete`, otherEmp.data.token);
   check('otra empleada no puede tocar tareas ajenas (404)', other.status === 404, other);
 
   // 9) Roles: jefa quita Caja a Ana y guarda
@@ -148,7 +161,7 @@ async function openStream(token, bucket) {
   check('empleada pide ayuda', help.status === 200, help);
   const bossHelp = await call('GET', '/api/state', bossToken);
   const helpAlert = bossHelp.data.alerts.find((a) => a.type === 'help');
-  check('la jefa ve la alerta de ayuda', !!helpAlert && helpAlert.employee === 'Ana Torres', bossHelp.data.alerts);
+  check('la jefa ve la alerta de ayuda', !!helpAlert && helpAlert.employee === empName, bossHelp.data.alerts);
   await sleep(250);
   check('la jefa recibe aviso en tiempo real de la ayuda', bossStream.text.includes('event: notify') && bossStream.text.includes('pide ayuda'), bossStream.text.slice(-300));
   await call('POST', `/api/help/${helpAlert.id}/resolve`, bossToken);

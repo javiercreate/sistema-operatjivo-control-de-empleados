@@ -150,7 +150,8 @@
     $('view-app').classList.remove('hidden');
     $('user-name').textContent = state.user.name;
     if (state.user.isBoss) {
-      $('user-sub').textContent = `Jefe · Turno ${state.shift.label} (${state.shift.hours})`;
+      const roleLabel = state.user.isAdmin ? 'Administrador' : 'Jefe';
+      $('user-sub').textContent = `${roleLabel} · Turno ${state.shift.label} (${state.shift.hours})`;
       $('main').className = 'wrap';
       $('main').innerHTML = bossHtml();
     } else {
@@ -517,12 +518,6 @@
     if (!btn || btn.disabled) return;
 
     if (btn.id === 'btn-logout') return logout();
-    if (btn.dataset.demoUser) {
-      $('login-user').value = btn.dataset.demoUser;
-      $('login-pass').value = btn.dataset.demoPass || '';
-      $('login-form').requestSubmit();
-      return;
-    }
     if (btn.id === 'btn-help') return doHelp();
     if (btn.id === 'sheet-complete') {
       const id = sheetTaskId;

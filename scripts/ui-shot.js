@@ -7,6 +7,14 @@ const path = require('node:path');
 
 const PORT = process.env.PORT || 3000;
 const BASE = `http://localhost:${PORT}`;
+const EMP_USER = process.env.TEST_EMP_USER;
+const EMP_PASS = process.env.TEST_EMP_PASS;
+const BOSS_USER = process.env.TEST_BOSS_USER;
+const BOSS_PASS = process.env.TEST_BOSS_PASS;
+if (!EMP_USER || !EMP_PASS || !BOSS_USER || !BOSS_PASS) {
+  console.error('Faltan credenciales de prueba. Define TEST_EMP_USER, TEST_EMP_PASS, TEST_BOSS_USER y TEST_BOSS_PASS.');
+  process.exit(1);
+}
 const OUT = path.join(__dirname, '..', '.shots');
 fs.mkdirSync(OUT, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -109,8 +117,8 @@ function findChrome() {
 
   // Entrar como Ana (Cocina y Caja)
   await evaluate(`
-    document.getElementById('login-user').value = 'ana';
-    document.getElementById('login-pass').value = '1234';
+    document.getElementById('login-user').value = ${JSON.stringify(EMP_USER)};
+    document.getElementById('login-pass').value = ${JSON.stringify(EMP_PASS)};
     document.getElementById('login-form').requestSubmit();
   `);
   await sleep(1600);
@@ -160,8 +168,8 @@ function findChrome() {
   await evaluate(`document.getElementById('btn-logout').click()`);
   await sleep(800);
   await evaluate(`
-    document.getElementById('login-user').value = 'jefa';
-    document.getElementById('login-pass').value = 'jefe123';
+    document.getElementById('login-user').value = ${JSON.stringify(BOSS_USER)};
+    document.getElementById('login-pass').value = ${JSON.stringify(BOSS_PASS)};
     document.getElementById('login-form').requestSubmit();
   `);
   await sleep(1600);

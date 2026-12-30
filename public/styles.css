@@ -111,19 +111,6 @@ h1, h2, h3, p { margin: 0; }
 }
 .field input:focus { outline: 2px solid var(--accent); outline-offset: 1px; border-color: var(--accent); }
 .error { color: var(--alert); font-weight: 600; }
-.demo { display: flex; flex-direction: column; gap: 10px; }
-.demo-title { font-weight: 700; }
-.demo-list { display: flex; flex-direction: column; gap: 8px; }
-.demo-btn {
-  min-height: 48px;
-  border-radius: 12px;
-  border: 1px solid var(--line);
-  background: #FAF9F6;
-  text-align: left;
-  padding: 10px 14px;
-  font-weight: 600;
-}
-.demo-btn:active { background: #EFEEE9; }
 
 /* ---------- estructura app ---------- */
 .topbar {

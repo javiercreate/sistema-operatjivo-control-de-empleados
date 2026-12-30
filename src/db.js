@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS users (
   name TEXT NOT NULL,
   password_hash TEXT NOT NULL,
   is_boss INTEGER NOT NULL DEFAULT 0,
+  is_admin INTEGER NOT NULL DEFAULT 0,
   active INTEGER NOT NULL DEFAULT 1
 );
 
@@ -87,7 +88,18 @@ CREATE TABLE IF NOT EXISTS summaries (
   created_at INTEGER NOT NULL,
   UNIQUE(date, shift)
 );
+
+CREATE TABLE IF NOT EXISTS app_meta (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
 `);
+
+// Migración para bases creadas antes del acceso de administrador.
+const userColumns = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
+if (!userColumns.includes('is_admin')) {
+  db.exec('ALTER TABLE users ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0');
+}
 
 // ---------- contraseñas ----------
 function hashPassword(password) {
@@ -105,16 +117,23 @@ function verifyPassword(password, stored) {
 }
 
 // ---------- datos iniciales ----------
+// Usuarios base del equipo. Las contraseñas no están en el código:
+// se crean con `npm run password`; hasta entonces la cuenta queda bloqueada.
 const SEED_USERS = [
-  { username: 'jefa', name: 'Laura Méndez', password: 'jefe123', isBoss: 1, roles: [] },
-  { username: 'jefe', name: 'Carlos Rivas', password: 'jefe123', isBoss: 1, roles: [] },
-  { username: 'luis', name: 'Luis Pérez', password: '1234', isBoss: 0, roles: ['cocina'] },
-  { username: 'ana', name: 'Ana Torres', password: '1234', isBoss: 0, roles: ['cocina', 'caja'] },
-  { username: 'carmen', name: 'Carmen Díaz', password: '1234', isBoss: 0, roles: ['caja'] },
-  { username: 'jose', name: 'José Ramírez', password: '1234', isBoss: 0, roles: ['mesas'] },
-  { username: 'maria', name: 'María Silva', password: '1234', isBoss: 0, roles: ['limpieza'] },
-  { username: 'pedro', name: 'Pedro Castillo', password: '1234', isBoss: 0, roles: ['inventario'] },
+  { username: 'jefa', name: 'Laura Méndez', isBoss: 1, roles: [] },
+  { username: 'jefe', name: 'Carlos Rivas', isBoss: 1, roles: [] },
+  { username: 'luis', name: 'Luis Pérez', isBoss: 0, roles: ['cocina'] },
+  { username: 'ana', name: 'Ana Torres', isBoss: 0, roles: ['cocina', 'caja'] },
+  { username: 'carmen', name: 'Carmen Díaz', isBoss: 0, roles: ['caja'] },
+  { username: 'jose', name: 'José Ramírez', isBoss: 0, roles: ['mesas'] },
+  { username: 'maria', name: 'María Silva', isBoss: 0, roles: ['limpieza'] },
+  { username: 'pedro', name: 'Pedro Castillo', isBoss: 0, roles: ['inventario'] },
 ];
+
+// Hash aleatorio que no corresponde a ninguna contraseña conocida.
+function lockedPasswordHash() {
+  return hashPassword(crypto.randomBytes(32).toString('hex'));
+}
 
 function seedIfEmpty() {
   const row = db.prepare('SELECT COUNT(*) AS n FROM users').get();
@@ -126,9 +145,30 @@ function seedIfEmpty() {
   db.exec('BEGIN');
   try {
     for (const u of SEED_USERS) {
-      const res = insertUser.run(u.username, u.name, hashPassword(u.password), u.isBoss);
+      const res = insertUser.run(u.username, u.name, lockedPasswordHash(), u.isBoss);
       for (const r of u.roles) insertRole.run(Number(res.lastInsertRowid), r);
     }
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}
+
+// Migración: bloquea una sola vez las contraseñas de prueba de versiones anteriores.
+function lockLegacyDemoPasswords() {
+  const done = db.prepare("SELECT value FROM app_meta WHERE key = 'demo_passwords_locked'").get();
+  if (done) return;
+  const users = db.prepare('SELECT id FROM users WHERE is_admin = 0').all();
+  const setPass = db.prepare('UPDATE users SET password_hash = ? WHERE id = ?');
+  const clearSessions = db.prepare('DELETE FROM sessions WHERE user_id = ?');
+  db.exec('BEGIN');
+  try {
+    for (const u of users) {
+      setPass.run(lockedPasswordHash(), u.id);
+      clearSessions.run(u.id);
+    }
+    db.prepare("INSERT OR REPLACE INTO app_meta (key, value) VALUES ('demo_passwords_locked', '1')").run();
     db.exec('COMMIT');
   } catch (err) {
     db.exec('ROLLBACK');
@@ -158,5 +198,6 @@ function backupNow() {
 }
 
 seedIfEmpty();
+lockLegacyDemoPasswords();
 
 module.exports = { db, hashPassword, verifyPassword, backupNow, DB_PATH, BACKUP_DIR };

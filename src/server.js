@@ -242,7 +242,7 @@ function bossState(user, now) {
     }));
 
   return {
-    user: { id: user.id, name: user.name, username: user.username, isBoss: true },
+    user: { id: user.id, name: user.name, username: user.username, isBoss: true, isAdmin: !!user.is_admin },
     shift: {
       key: inst.key,
       label: inst.label,
@@ -279,7 +279,7 @@ function getSession(token) {
   const now = Date.now();
   const row = db
     .prepare(
-      `SELECT s.token, s.user_id, s.expires_at, u.name, u.username, u.is_boss, u.active
+      `SELECT s.token, s.user_id, s.expires_at, u.name, u.username, u.is_boss, u.is_admin, u.active
        FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token = ?`
     )
     .get(token);
@@ -609,7 +609,7 @@ async function handleApi(req, res, url) {
     const token = createSession(user.id);
     return sendJson(res, 200, {
       token,
-      user: { id: user.id, name: user.name, username: user.username, isBoss: !!user.is_boss },
+      user: { id: user.id, name: user.name, username: user.username, isBoss: !!user.is_boss, isAdmin: !!user.is_admin },
     });
   }
 
@@ -624,7 +624,7 @@ async function handleApi(req, res, url) {
   }
 
   if (method === 'GET' && pathname === '/api/state') {
-    const user = { id: sess.user_id, name: sess.name, username: sess.username };
+    const user = { id: sess.user_id, name: sess.name, username: sess.username, is_admin: sess.is_admin };
     const state = sess.is_boss ? bossState(user, now) : employeeState(user, now);
     return sendJson(res, 200, state);
   }
@@ -775,6 +775,9 @@ server.listen(PORT, '0.0.0.0', () => {
   console.log(`+58 Turnos activo en:`);
   console.log(`  Local:  http://localhost:${PORT}`);
   for (const ip of ips) console.log(`  Teléfono (misma red): http://${ip}:${PORT}`);
+  if (!db.prepare('SELECT id FROM users WHERE is_admin = 1 AND active = 1').get()) {
+    console.log('  Aviso: aún no hay administrador. Crea su contraseña con: npm run admin');
+  }
   tick();
   const b = backupNow();
   if (b) console.log(`Respaldo inicial: ${b}`);

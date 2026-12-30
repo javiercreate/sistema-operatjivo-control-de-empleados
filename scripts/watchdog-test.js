@@ -5,6 +5,14 @@ const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
 
 const BASE = process.env.BASE_URL || 'http://localhost:3000';
+const EMP_USER = process.env.TEST_EMP_USER;
+const EMP_PASS = process.env.TEST_EMP_PASS;
+const BOSS_USER = process.env.TEST_BOSS_USER;
+const BOSS_PASS = process.env.TEST_BOSS_PASS;
+if (!EMP_USER || !EMP_PASS || !BOSS_USER || !BOSS_PASS) {
+  console.error('Faltan credenciales de prueba. Define TEST_EMP_USER, TEST_EMP_PASS, TEST_BOSS_USER y TEST_BOSS_PASS.');
+  process.exit(1);
+}
 const DB_PATH = path.join(__dirname, '..', 'data', 'app.db');
 const db = new DatabaseSync(DB_PATH);
 db.exec('PRAGMA busy_timeout = 3000;');
@@ -62,8 +70,8 @@ async function waitFor(fn, ms) {
 }
 
 (async () => {
-  const emp = await call('POST', '/api/login', null, { username: 'luis', password: '1234' });
-  const boss = await call('POST', '/api/login', null, { username: 'jefe', password: 'jefe123' });
+  const emp = await call('POST', '/api/login', null, { username: EMP_USER, password: EMP_PASS });
+  const boss = await call('POST', '/api/login', null, { username: BOSS_USER, password: BOSS_PASS });
   if (emp.status !== 200 || boss.status !== 200) throw new Error('No se pudo entrar');
   const empToken = emp.data.token;
   const bossToken = boss.data.token;
@@ -78,7 +86,7 @@ async function waitFor(fn, ms) {
   // Buscar una tarea pendiente de luis en el turno activo.
   const state = await call('GET', '/api/state', empToken);
   const task = state.data.tasks.find((t) => t.status === 'pendiente');
-  if (!task) throw new Error('Luis no tiene tareas pendientes para probar');
+  if (!task) throw new Error('El empleado de prueba no tiene tareas pendientes');
   const original = db.prepare('SELECT * FROM tasks WHERE id = ?').get(task.id);
 
   // 1) Recordatorio amable al empleado cuando la tarea pasa su hora.
