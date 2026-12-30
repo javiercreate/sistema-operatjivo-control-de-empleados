@@ -1,13 +1,15 @@
 // Servidor de la app: HTTP + API + SSE (tiempo real) + vigilante automático.
 
-const http = require('node:http');
-const fs = require('node:fs');
-const path = require('node:path');
-const crypto = require('node:crypto');
-const { URL } = require('node:url');
-const { db, verifyPassword, backupNow } = require('./db');
-const { ROLES, ROLE_BY_KEY, SHIFTS, TEMPLATES, TEMPLATE_BY_ID } = require('./data');
+import http from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { db, verifyPassword, backupNow } from './db.js';
+import { ROLES, ROLE_BY_KEY, SHIFTS, TEMPLATES, TEMPLATE_BY_ID } from './data.js';
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, '..');
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const PORT = Number(process.env.PORT) || 3000;
@@ -623,6 +625,22 @@ async function handleApi(req, res, url) {
     return sendJson(res, 200, { ok: true });
   }
 
+  if (method === 'GET' && pathname === '/api/notifications') {
+    const rows = db
+      .prepare(
+        'SELECT id, kind, title, body FROM notifications WHERE user_id = ? AND read_at IS NULL ORDER BY id DESC LIMIT 20'
+      )
+      .all(sess.user_id);
+    if (rows.length) {
+      db.prepare('UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL').run(
+        now,
+        sess.user_id
+      );
+      rows.reverse();
+    }
+    return sendJson(res, 200, { notifications: rows });
+  }
+
   if (method === 'GET' && pathname === '/api/state') {
     const user = { id: sess.user_id, name: sess.name, username: sess.username, is_admin: sess.is_admin };
     const state = sess.is_boss ? bossState(user, now) : employeeState(user, now);
@@ -764,7 +782,6 @@ const server = http.createServer((req, res) => {
 });
 
 server.listen(PORT, '0.0.0.0', () => {
-  const os = require('node:os');
   const nets = os.networkInterfaces();
   const ips = [];
   for (const list of Object.values(nets)) {

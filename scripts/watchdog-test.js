@@ -1,8 +1,11 @@
 // Prueba del vigilante automático contra el servidor en marcha (npm start).
 // Obliga a que una tarea se atrase y espera recordatorio, alerta a jefes y resumen de cierre.
 // Uso: node scripts/watchdog-test.js
-const path = require('node:path');
-const { DatabaseSync } = require('node:sqlite');
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { DatabaseSync } from 'node:sqlite';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const BASE = process.env.BASE_URL || 'http://localhost:3000';
 const EMP_USER = process.env.TEST_EMP_USER;

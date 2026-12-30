@@ -2,6 +2,7 @@
   "name": "mas58-turnos",
   "version": "1.0.0",
   "private": true,
+  "type": "module",
   "description": "Sistema interno de control de empleados y tareas para +58 Venezuela",
   "main": "src/server.js",
   "scripts": {
@@ -11,7 +12,12 @@
     "test:watchdog": "node --disable-warning=ExperimentalWarning scripts/watchdog-test.js",
     "test:ui": "node scripts/ui-shot.js",
     "admin": "node --disable-warning=ExperimentalWarning scripts/set-admin.js",
-    "password": "node --disable-warning=ExperimentalWarning scripts/set-password.js"
+    "password": "node --disable-warning=ExperimentalWarning scripts/set-password.js",
+    "cloud:dev": "npx wrangler pages dev",
+    "cloud:migrate": "npx wrangler d1 migrations apply mas58-turnos --remote",
+    "cloud:password": "node --disable-warning=ExperimentalWarning scripts/d1-password.js",
+    "cloud:admin": "node --disable-warning=ExperimentalWarning scripts/d1-password.js --admin",
+    "deploy": "npx wrangler pages deploy"
   },
   "engines": {
     "node": ">=22.5.0"

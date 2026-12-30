@@ -14,10 +14,11 @@
   const STATUS_LABEL = { pendiente: 'Pendiente', en_curso: 'En curso', concluida: 'Concluida' };
 
   const $ = (id) => document.getElementById(id);
+  const POLL_MS = 5000;
   let token = localStorage.getItem(TOKEN_KEY) || '';
   let state = null;
-  let es = null;
-  let refreshTimer = null;
+  let pollTimer = null;
+  let pollBusy = false;
   let sheetTaskId = null;
   const staged = new Map(); // userId -> roles (cambios sin guardar)
 
@@ -60,28 +61,29 @@
     return data;
   }
 
-  // ---------- tiempo real ----------
-  function connectEvents() {
-    if (es) {
-      es.close();
-      es = null;
-    }
-    es = new EventSource('/api/events?token=' + encodeURIComponent(token));
-    es.addEventListener('refresh', scheduleRefresh);
-    es.addEventListener('notify', (e) => {
-      try {
-        showToast(JSON.parse(e.data));
-      } catch (_) {
-        /* evento inválido */
-      }
-    });
+  // ---------- actualización automática (funciona en Cloudflare y en local) ----------
+  function startPolling() {
+    stopPolling();
+    pollTimer = setInterval(poll, POLL_MS);
   }
 
-  function scheduleRefresh() {
-    clearTimeout(refreshTimer);
-    refreshTimer = setTimeout(() => {
-      fetchState().catch(() => {});
-    }, 80);
+  function stopPolling() {
+    clearInterval(pollTimer);
+    pollTimer = null;
+  }
+
+  async function poll() {
+    if (pollBusy || !token) return;
+    pollBusy = true;
+    try {
+      await fetchState();
+      if (!token) return;
+      await fetchNotifications();
+    } catch (_) {
+      /* sin conexión temporal: se reintenta en el próximo ciclo */
+    } finally {
+      pollBusy = false;
+    }
   }
 
   async function fetchState() {
@@ -93,6 +95,24 @@
     if (!res.ok) throw new Error('No se pudo cargar la información.');
     state = await res.json();
     render();
+  }
+
+  async function fetchNotifications() {
+    const res = await fetch('/api/notifications', { headers: { Authorization: `Bearer ${token}` } });
+    if (res.status === 401) {
+      logoutLocal();
+      return;
+    }
+    if (!res.ok) return;
+    let data = null;
+    try {
+      data = await res.json();
+    } catch (_) {
+      return;
+    }
+    for (const n of (data && data.notifications) || []) {
+      showToast({ title: n.title, body: n.body, kind: n.kind });
+    }
   }
 
   // ---------- sesión ----------
@@ -108,7 +128,7 @@
       token = data.token;
       localStorage.setItem(TOKEN_KEY, token);
       staged.clear();
-      connectEvents();
+      startPolling();
       await fetchState();
       $('login-pass').value = '';
     } catch (e) {
@@ -122,10 +142,7 @@
     localStorage.removeItem(TOKEN_KEY);
     state = null;
     staged.clear();
-    if (es) {
-      es.close();
-      es = null;
-    }
+    stopPolling();
     closeSheet();
     $('toasts').innerHTML = '';
     $('view-app').classList.add('hidden');
@@ -552,8 +569,11 @@
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') closeSheet();
     });
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && token) poll();
+    });
     if (token) {
-      connectEvents();
+      startPolling();
       fetchState().catch(() => logoutLocal());
     } else {
       logoutLocal();

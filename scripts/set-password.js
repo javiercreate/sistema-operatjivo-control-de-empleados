@@ -9,6 +9,9 @@
 //   npm run password -- <usuario> "<Nombre>" empleado cocina,caja
 //   USER_PASSWORD=... npm run password -- <usuario>       (sin terminal interactiva)
 
+import { db, hashPassword } from '../src/db.js';
+import { ROLES } from '../src/data.js';
+
 const MIN_LEN = 8;
 const USERNAME_RE = /^[a-z0-9._-]{2,30}$/;
 
@@ -140,8 +143,6 @@ async function askNewUser(db, roles, username, preset) {
 }
 
 async function main() {
-  const { db, hashPassword } = require('../src/db');
-  const { ROLES } = require('../src/data');
   const args = process.argv.slice(2);
   const nonInteractive = process.env.USER_PASSWORD != null;
 

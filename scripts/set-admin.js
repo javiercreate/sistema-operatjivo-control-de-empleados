@@ -2,6 +2,8 @@
 // La contraseña no está en el código: se escribe en la terminal (sin mostrarse)
 // o se pasa con la variable de entorno ADMIN_PASSWORD.
 
+import { db, hashPassword } from '../src/db.js';
+
 const ADMIN_USER = 'admin';
 const ADMIN_NAME = 'Administrador';
 const MIN_LEN = 8;
@@ -43,8 +45,6 @@ function askHidden(question) {
 }
 
 async function main() {
-  const { db, hashPassword } = require('../src/db');
-
   let password = process.env.ADMIN_PASSWORD;
   if (password == null) {
     if (!process.stdin.isTTY) {

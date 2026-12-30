@@ -44,28 +44,9 @@ async function login(username, password) {
   return r;
 }
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-async function openStream(token, bucket) {
-  const controller = new AbortController();
-  fetch(BASE + '/api/events?token=' + encodeURIComponent(token), { signal: controller.signal })
-    .then(async (res) => {
-      const reader = res.body.getReader();
-      const dec = new TextDecoder();
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        bucket.text += dec.decode(value, { stream: true });
-      }
-    })
-    .catch(() => {});
-  await sleep(400);
-  return () => controller.abort();
-}
-
 (async () => {
   // 1) Login
-  const bad = await login('ana', 'mala');
+  const bad = await login(EMP_USER, 'clave-mala');
   check('login con contraseña mala devuelve 401', bad.status === 401, bad);
 
   const emp = await login(EMP_USER, EMP_PASS);
@@ -99,12 +80,6 @@ async function openStream(token, bucket) {
   const sumBefore = bossBefore.data.summary;
   check('jefa ve porcentaje y avance por área', typeof sumBefore.pct === 'number' && sumBefore.byArea.length === 5, sumBefore);
   const target = tasks[0];
-
-  // Flujos de tiempo real (SSE): empleada y jefe conectados
-  const empStream = { text: '' };
-  const bossStream = { text: '' };
-  openStream(empToken, empStream);
-  openStream(bossToken, bossStream);
   const cajaDeAna = tasks.filter((t) => t.area === 'caja').length;
 
   // 5) Abrir la guía inicia la tarea
@@ -124,9 +99,6 @@ async function openStream(token, bucket) {
     before: sumBefore.done,
     after: bossAfter.data.summary.done,
   });
-  await sleep(250);
-  check('la empleada recibe aviso en tiempo real al iniciar', empStream.text.includes('event: refresh'), empStream.text.slice(-200));
-  check('la jefa recibe aviso en tiempo real al concluir', bossStream.text.includes('event: refresh'), bossStream.text.slice(-200));
   const areaBefore = sumBefore.byArea.find((a) => a.key === target.area);
   const areaAfter = bossAfter.data.summary.byArea.find((a) => a.key === target.area);
   check('el avance del área sube', areaAfter.done === areaBefore.done + 1, { before: areaBefore, after: areaAfter });
@@ -150,8 +122,18 @@ async function openStream(token, bucket) {
       bossAfter.data.summary.byArea.find((a) => a.key === 'caja').total - cajaDeAna,
     { cajaDeAna, caja: bossAfterRoles.data.summary.byArea.find((a) => a.key === 'caja') }
   );
-  await sleep(250);
-  check('ana recibe aviso en tiempo real del cambio de roles', empStream.text.includes('event: notify'), empStream.text.slice(-200));
+  const empNotifs = await call('GET', '/api/notifications', empToken);
+  check(
+    'el empleado recibe el aviso del cambio de roles',
+    (empNotifs.data.notifications || []).some((n) => n.kind === 'roles' && n.title === 'Tus roles cambiaron'),
+    empNotifs
+  );
+  const empNotifsAgain = await call('GET', '/api/notifications', empToken);
+  check(
+    'el aviso ya leído no se repite',
+    (empNotifsAgain.data.notifications || []).length === 0,
+    empNotifsAgain
+  );
 
   // Restaurar roles de ana y dejarla sin la tarea concluida de prueba
   await call('PUT', `/api/team/${anaId}/roles`, bossToken, { roles: ['cocina', 'caja'] });
@@ -162,8 +144,12 @@ async function openStream(token, bucket) {
   const bossHelp = await call('GET', '/api/state', bossToken);
   const helpAlert = bossHelp.data.alerts.find((a) => a.type === 'help');
   check('la jefa ve la alerta de ayuda', !!helpAlert && helpAlert.employee === empName, bossHelp.data.alerts);
-  await sleep(250);
-  check('la jefa recibe aviso en tiempo real de la ayuda', bossStream.text.includes('event: notify') && bossStream.text.includes('pide ayuda'), bossStream.text.slice(-300));
+  const bossNotifs = await call('GET', '/api/notifications', bossToken);
+  check(
+    'la jefa recibe el aviso de la ayuda',
+    (bossNotifs.data.notifications || []).some((n) => n.kind === 'ayuda' && n.title === 'Alguien pide ayuda'),
+    bossNotifs
+  );
   await call('POST', `/api/help/${helpAlert.id}/resolve`, bossToken);
   const bossHelp2 = await call('GET', '/api/state', bossToken);
   check('la ayuda desaparece al atenderla', !bossHelp2.data.alerts.some((a) => a.type === 'help'));

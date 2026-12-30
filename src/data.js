@@ -403,4 +403,4 @@ const TEMPLATES = [
 const TEMPLATE_BY_ID = Object.fromEntries(TEMPLATES.map((t) => [t.id, t]));
 const SHIFT_BY_KEY = Object.fromEntries(SHIFTS.map((s) => [s.key, s]));
 
-module.exports = { ROLES, ROLE_BY_KEY, SHIFTS, SHIFT_BY_KEY, TEMPLATES, TEMPLATE_BY_ID };
+export { ROLES, ROLE_BY_KEY, SHIFTS, SHIFT_BY_KEY, TEMPLATES, TEMPLATE_BY_ID };

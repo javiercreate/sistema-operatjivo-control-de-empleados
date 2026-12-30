@@ -1,12 +1,14 @@
 // Revisión visual rápida con Chrome (CDP): emula un teléfono y captura login, empleado, guía y jefe.
 // Uso: node scripts/ui-shot.js   (con el servidor en marcha)
-const { spawn } = require('node:child_process');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = process.env.PORT || 3000;
-const BASE = `http://localhost:${PORT}`;
+const BASE = process.env.BASE_URL || `http://localhost:${PORT}`;
 const EMP_USER = process.env.TEST_EMP_USER;
 const EMP_PASS = process.env.TEST_EMP_PASS;
 const BOSS_USER = process.env.TEST_BOSS_USER;

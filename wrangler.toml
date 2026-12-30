@@ -1,0 +1,8 @@
+name = "sistema-operatjivo-control-de-empleados"
+pages_build_output_dir = "public"
+compatibility_date = "2026-12-30"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "mas58-turnos"
+database_id = "3a565b3f-51bc-475e-997b-37a1e5c1dabc"

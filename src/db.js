@@ -1,10 +1,12 @@
 // Base de datos SQLite central (node:sqlite) + respaldos automáticos.
 
-const { DatabaseSync } = require('node:sqlite');
-const crypto = require('node:crypto');
-const fs = require('node:fs');
-const path = require('node:path');
+import { DatabaseSync } from 'node:sqlite';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, '..');
 const DATA_DIR = path.join(ROOT, 'data');
 const BACKUP_DIR = path.join(ROOT, 'backups');
@@ -200,4 +202,4 @@ function backupNow() {
 seedIfEmpty();
 lockLegacyDemoPasswords();
 
-module.exports = { db, hashPassword, verifyPassword, backupNow, DB_PATH, BACKUP_DIR };
+export { db, hashPassword, verifyPassword, backupNow, DB_PATH, BACKUP_DIR };
