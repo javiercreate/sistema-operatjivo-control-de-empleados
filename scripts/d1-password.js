@@ -43,49 +43,55 @@ const DB_NAME = dbNameFromConfig();
 
 // ---------- wrangler ----------
 function runWrangler(sql, { local, json }) {
-  fs.mkdirSync(TMP_DIR, { recursive: true });
-  const rel = `.cloud-tmp/${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}.sql`;
-  const file = path.join(ROOT, rel);
-  fs.writeFileSync(file, sql, 'utf8');
-  try {
-    const args = [
-      'wrangler',
-      'd1',
-      'execute',
-      DB_NAME,
-      local ? '--local' : '--remote',
-      ...(json ? ['--json'] : []),
-      `--file=${rel}`,
-      '--yes',
-    ];
-    const res = spawnSync('npx', args, {
-      cwd: ROOT,
-      encoding: 'utf8',
-      shell: process.platform === 'win32',
-      env: { ...process.env, WRANGLER_SEND_METRICS: 'false' },
-      maxBuffer: 20 * 1024 * 1024,
-    });
-    const out = (res.stdout || '').trim();
-    const err = (res.stderr || '').trim();
-    if (res.error) throw new Error(res.error.message);
-    if (res.status !== 0) {
-      const detail = (err || out).split('\n').slice(-8).join('\n');
-      throw new Error(detail || `wrangler terminó con código ${res.status}`);
-    }
-    if (!json) return [];
-    const start = out.indexOf('[');
-    const end = out.lastIndexOf(']');
-    if (start === -1 || end === -1) throw new Error('Respuesta inesperada de wrangler.');
-    const parsed = JSON.parse(out.slice(start, end + 1));
-    const block = Array.isArray(parsed) ? parsed[0] : parsed;
-    return (block && block.results) || [];
-  } finally {
+  const scope = local ? '--local' : '--remote';
+  const options = {
+    cwd: ROOT,
+    encoding: 'utf8',
+    shell: process.platform === 'win32',
+    env: { ...process.env, WRANGLER_SEND_METRICS: 'false' },
+    maxBuffer: 20 * 1024 * 1024,
+  };
+  let res;
+
+  if (json) {
+    // Las consultas van por --command para recibir las filas en JSON.
+    // En Windows se envuelve el SQL en comillas dobles para que cmd.exe lo tome como un solo argumento.
+    const sqlArg = process.platform === 'win32' ? `--command="${sql}"` : `--command=${sql}`;
+    res = spawnSync('npx', ['wrangler', 'd1', 'execute', DB_NAME, scope, '--json', sqlArg], options);
+  } else {
+    fs.mkdirSync(TMP_DIR, { recursive: true });
+    const rel = `.cloud-tmp/${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}.sql`;
+    const file = path.join(ROOT, rel);
+    fs.writeFileSync(file, sql, 'utf8');
     try {
-      fs.unlinkSync(file);
-    } catch (_) {
-      /* archivo temporal ya borrado */
+      res = spawnSync(
+        'npx',
+        ['wrangler', 'd1', 'execute', DB_NAME, scope, `--file=${rel}`, '--yes'],
+        options
+      );
+    } finally {
+      try {
+        fs.unlinkSync(file);
+      } catch (_) {
+        /* archivo temporal ya borrado */
+      }
     }
   }
+
+  const out = (res.stdout || '').trim();
+  const err = (res.stderr || '').trim();
+  if (res.error) throw new Error(res.error.message);
+  if (res.status !== 0) {
+    const detail = (err || out).split('\n').slice(-8).join('\n');
+    throw new Error(detail || `wrangler terminó con código ${res.status}`);
+  }
+  if (!json) return [];
+  const start = out.indexOf('[');
+  const end = out.lastIndexOf(']');
+  if (start === -1 || end === -1) throw new Error('Respuesta inesperada de wrangler.');
+  const parsed = JSON.parse(out.slice(start, end + 1));
+  const block = Array.isArray(parsed) ? parsed[0] : parsed;
+  return (block && block.results) || [];
 }
 
 const query = (sql, opts) => runWrangler(sql, { ...opts, json: true });
