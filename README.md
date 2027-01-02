@@ -9,7 +9,7 @@ Funciona publicado en **Cloudflare Pages** con **Functions** y base de datos **D
 - Interfaz: `public/` (archivos estáticos).
 - API: `functions/api/[[path]].js` (sesión, tareas, roles, alertas, notificaciones y vigilante).
 - Base de datos: D1 `mas58-turnos` (enlace `DB`, configurado en `wrangler.toml`).
-- Migraciones: `migrations/0001_init.sql` (tablas) y `migrations/0002_personal_real.sql` (equipo real, cuentas bloqueadas).
+- Migraciones: `migrations/0001_init.sql` (tablas), `migrations/0002_personal_real.sql` (equipo real, cuentas bloqueadas) y `migrations/0003_task_catalog.sql` (catálogo editable de tareas en D1, tareas de ejemplo del negocio, asignaciones y bitácora de reapertura).
 
 ## Publicar en Cloudflare (ya configurado)
 
@@ -80,6 +80,14 @@ Su usuario es `admin` y también entra al panel central completo y a la tarjeta 
 Los jefes ven el panel central completo (avance, alertas, roles y resumen de cierre). Los empleados solo ven sus propias tareas según sus roles. Los empleados no pueden acceder a acciones de jefe: el servidor las rechaza.
 
 ## Qué hace
+
+- **Interfaz por pestañas** (Administrador y Jefes): barra fija abajo con Inicio, Empleados, Tareas, Alertas y Admin. Diseño en una columna centrada de 560 px, fondo crema, encabezado azul marino con ícono +58 amarillo, tarjetas blancas y colores por área y por estado de tarea.
+- **Inicio**: avance general del turno, avance por área (Inventario aparece «Sin configurar» si nadie lo tiene asignado y no hay tareas), reporte rápido por empleado y aviso de personas «Sin contraseña».
+- **Empleados y vista en vivo**: buscador, filtros por área y tarjetas por empleado. Al tocar un empleado se abre la misma vista que ve en su teléfono (solo lectura para jefes), con tareas ordenadas por hora límite, pasos «Cómo se hace» y refresco automático cada 10 segundos.
+- **Tareas**: catálogo editable desde la interfaz en D1 («+ Nueva tarea», editar, activar/desactivar con confirmación). Al guardar se generan las asignaciones del turno actual y los próximos dos turnos; la generación es idempotente. Incluye tareas reales de ejemplo del negocio.
+- **Alertas y cierre**: alertas de atraso agrupadas por tarea (personas, hora en que venció y minutos de atraso), pedidos de ayuda y resúmenes de cierre por turno con porcentaje, concluidas, atrasadas, detalle por área y por empleado.
+- **Admin**: lista completa de personas, permiso (Administrador/Jefe/Empleado), áreas asignadas, etiqueta «Con contraseña» / «Sin contraseña», botones Contraseña y Quitar (con confirmación), y selector de área vacío «Elegir área…».
+- **Reapertura**: una tarea concluida no vuelve a pendiente sola; un jefe puede reabrirla y queda registrado quién y cuándo en `task_reopen_log`.
 
 - **Entrada por persona**: usuario y contraseña. Sesión con vencimiento (12 horas por defecto; se ajusta con la variable `SESSION_HOURS`). Contraseñas guardadas con hash PBKDF2-SHA256 y sal.
 - **Empleado**: ve su nombre, sus roles, el avance del turno en porcentaje y sus tareas de hoy en tarjetas grandes. Cada tarea muestra estado (pendiente, en curso, concluida), botón "Ver cómo se hace" (guía corta, tiempo estimado y foto si existe) y botón "Marcar concluida". Abrir la guía pone la tarea en curso. Botón "Necesito ayuda" siempre visible.
